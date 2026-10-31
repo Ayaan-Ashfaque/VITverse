@@ -142,6 +142,50 @@ async function submitPost(event) {
   $("#post-dialog").close(); $("#post-form").reset(); setError($("#post-error"), ""); activeCommunity = null; await loadPosts(); notify("Your post is live on campus ✦");
 }
 
+function openCommunityCreator() {
+  if (!user) {
+    showAuth("signup");
+    notify("Sign in with your VIT Bhopal email to create a community.");
+    return;
+  }
+  $("#create-community-form").reset();
+  setError($("#create-community-error"), "");
+  $("#new-community-slug").textContent = "your-community";
+  $("#create-community-dialog").showModal();
+}
+
+async function submitCommunity(event) {
+  event.preventDefault();
+  if (!user) return showAuth("signup");
+  if (!db) {
+    setError($("#create-community-error"), "Community creation needs the connected Supabase project.");
+    return;
+  }
+  const name = $("#new-community-name").value.trim();
+  const description = $("#new-community-description").value.trim();
+  const slug = name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32).replace(/-$/g, "");
+  if (name.length < 2 || slug.length < 2) {
+    setError($("#create-community-error"), "Use a name that creates a community address with at least 2 letters or numbers.");
+    return;
+  }
+  const button = $("#create-community-form button[type=submit]");
+  button.disabled = true;
+  setError($("#create-community-error"), "");
+  const { error } = await db.from("communities").insert({ slug, name, description, accent: "mint", created_by: user.id });
+  button.disabled = false;
+  if (error) {
+    setError($("#create-community-error"), error.code === "23505" ? "That community name is already in use. Try a different name." : `Could not create community: ${error.message}`);
+    return;
+  }
+  $("#create-community-dialog").close();
+  await loadCommunities();
+  const created = communities.find((community) => community.slug === slug);
+  activeCommunity = created?.id || null;
+  $("#feed-title").textContent = created?.name || "Your feed";
+  await loadPosts();
+  notify("Community created. Your campus can join in!");
+}
+
 async function submitAuth(event) {
   event.preventDefault(); if (!db) { notify("Add your Supabase URL and public key to config.js first."); return; }
   const email = $("#auth-email").value.trim(); const password = $("#auth-password").value; const signup = authMode === "signup";
@@ -212,6 +256,16 @@ function wireUI() {
   $("#community-list").addEventListener("click", handleListClick);
   $("#all-communities").addEventListener("click", async (event) => { if (event.target.closest("[data-community]")) { await handleListClick(event); $("#community-dialog").close(); } });
   $("#browse-communities").addEventListener("click", () => $("#community-dialog").showModal());
+  ["#create-community", "#create-community-banner", "#create-community-rail", "#create-community-from-browser"].forEach((selector) => $(selector).addEventListener("click", (event) => {
+    event.preventDefault();
+    if ($("#community-dialog").open) $("#community-dialog").close();
+    openCommunityCreator();
+  }));
+  $("#create-community-form").addEventListener("submit", submitCommunity);
+  $("#new-community-name").addEventListener("input", (event) => {
+    const slug = event.target.value.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32).replace(/-$/g, "");
+    $("#new-community-slug").textContent = slug || "your-community";
+  });
   $("#search").addEventListener("input", () => { clearTimeout(window.searchDebounce); window.searchDebounce = setTimeout(loadPosts, 300); });
   all("[data-sort]").forEach((button) => button.addEventListener("click", async () => {
     currentFeed = button.dataset.sort; all("[data-sort]").forEach((item) => item.classList.toggle("selected", item === button));
@@ -226,8 +280,7 @@ function wireUI() {
     all("[data-sort]").forEach((item) => item.classList.toggle("selected", item.dataset.sort === (currentFeed === "home" ? "home" : currentFeed)));
     $("#feed-title").textContent = currentFeed === "top" ? "Top posts" : currentFeed === "latest" ? "Latest posts" : "Your feed"; await loadPosts();
   }));
-  $("#theme-toggle").addEventListener("click", () => { document.body.classList.toggle("dark"); localStorage.setItem("vitverse-dark", document.body.classList.contains("dark") ? "1" : "0"); });
-  if (localStorage.getItem("vitverse-dark") === "1") document.body.classList.add("dark");
+  if (localStorage.getItem("vitverse-dark") !== "0") document.body.classList.add("dark");
 }
 
 async function start() {
